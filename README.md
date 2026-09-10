@@ -1,0 +1,67 @@
+# mini 音樂播放器
+
+一款使用 Kotlin 與 Jetpack Compose 開發的 Android 離線音樂播放器。應用程式透過 Android `MediaStore` 讀取裝置上的音樂，支援分類瀏覽、搜尋、播放清單、背景播放與播放速度設定。
+
+> 目前版本為 `1.0.0-prerelease`。這是使用 Debug 金鑰簽署的測試預發行版本，不是正式上線版本。
+
+## 主要功能
+
+- 掃描手機與可用 SD 卡中的本機音樂
+- 依曲目、資料夾、專輯及藝人瀏覽
+- 依歌名、藝人或新增日期排序
+- 依曲名、藝人或專輯搜尋，支援一鍵清除條件
+- 建立、重新命名、刪除及手動排序播放清單，支援批次加入及移除個別歌曲
+- 從資料夾、專輯或藝人快速建立播放清單
+- 背景播放、系統媒體控制及通知列控制
+- 播放／暫停、上一首、下一首、進度調整、隨機與循環播放，並保存隨機及循環模式
+- 全域預設速度及可記憶的單曲播放速度
+- 分類播放錯誤並限制連續自動跳過次數
+- 淺色、深色、跟隨系統與自訂主題色
+
+## 系統需求
+
+- Android 8.0（API 26）或以上
+- 音樂／音訊讀取權限
+
+## 安裝
+
+1. 前往本專案的 [Releases](../../releases) 頁面。
+2. 下載最新 Pre-release 中的 `app-prerelease.apk`。
+3. 在 Android 裝置上允許從該來源安裝 APK。
+4. 開啟應用程式並授予音樂／音訊讀取權限。
+
+預發行 APK 的 Application ID 為 `com.miniplayer.app.prerelease`，Version Name 為 `1.0.0-prerelease`，可與未使用相同 Application ID 的正式版本並存。
+
+## 文件
+
+- [文件索引](docs/README.md)
+- [系統架構與技術文件](docs/ARCHITECTURE.md)
+- [使用指南](docs/USER_GUIDE.md)
+- [開發與建置](docs/DEVELOPMENT.md)
+- [隱私說明](docs/PRIVACY.md)
+- [App 優化建議](docs/APP_OPTIMIZATION.md)
+- [App 優化待辦清單](docs/OPTIMIZATION_TODO.md)
+- [貢獻指南](CONTRIBUTING.md)
+- [安全性政策](SECURITY.md)
+- [版本紀錄](docs/CHANGELOG.md)
+
+## 技術架構
+
+- Kotlin 2.1.0、JDK 17
+- Jetpack Compose、Material 3
+- AndroidX Media3、ExoPlayer、MediaSessionService
+- Room、DataStore、ViewModel、StateFlow
+- Android Gradle Plugin 8.7.3、Gradle Wrapper 8.9
+
+專案採單一 `:app` 模組。音樂檔案不會匯入或複製至應用程式，音樂庫資料由 `MediaStore` 重新建立；播放清單存於 Room，主題、播放速度、隨機及循環偏好存於 DataStore。
+
+## 已知限制
+
+- 僅支援裝置上的本機音樂，不支援串流或雲端來源。
+- 尚未提供專輯封面、歌詞、等化器與下載功能。
+- 播放佇列與播放位置不保證在程序重啟後恢復。
+- `release` Build Type 尚未設定正式發行簽章。
+
+## 授權
+
+本專案採用 [MIT License](LICENSE)。
