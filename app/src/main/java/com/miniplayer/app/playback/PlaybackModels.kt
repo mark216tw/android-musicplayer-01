@@ -4,6 +4,18 @@ import androidx.media3.common.PlaybackException
 import java.io.FileNotFoundException
 import java.io.IOException
 
+enum class SleepTimerMode {
+    OFF,
+    MINUTES,
+    END_OF_SONG,
+}
+
+const val SLEEP_TIMER_COMMAND = "com.miniplayer.app.SLEEP_TIMER"
+const val SLEEP_TIMER_MODE = "mode"
+const val SLEEP_TIMER_DURATION_MS = "duration_ms"
+const val SLEEP_TIMER_DEADLINE_MS = "deadline_ms"
+const val SLEEP_TIMER_ENTRY_ID = "entry_id"
+
 enum class PlaybackPhase {
     CONNECTING,
     IDLE,

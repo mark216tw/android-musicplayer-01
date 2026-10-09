@@ -66,6 +66,8 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.RemoveCircleOutline
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.TimerOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -83,6 +85,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -134,6 +137,7 @@ import com.miniplayer.app.playback.PlaybackFailure
 import com.miniplayer.app.playback.PlaybackPhase
 import com.miniplayer.app.playback.PlaybackQueueState
 import com.miniplayer.app.playback.QueueItem
+import com.miniplayer.app.playback.SleepTimerMode
 import com.miniplayer.app.playlist.PlaylistSummary
 import androidx.media3.common.Player
 import kotlinx.coroutines.launch
@@ -172,6 +176,8 @@ fun MiniPlayerApp(
     onRequestAudioPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onCloseApp: () -> Unit,
+    onSetSleepTimer: (SleepTimerMode, Long) -> Unit,
+    onCancelSleepTimer: () -> Unit,
     onRescan: () -> Unit,
     onPlaySongs: (List<Song>, Int) -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -225,7 +231,6 @@ fun MiniPlayerApp(
             when (screen) {
             AppScreen.HOME -> HomeScreen(
                 onOpenSettings = { screen = AppScreen.SETTINGS },
-                onCloseApp = onCloseApp,
                 onOpenCategory = { category ->
                     if (category.title == "播放清單") {
                         screen = AppScreen.PLAYLISTS
@@ -252,6 +257,7 @@ fun MiniPlayerApp(
                 onHueChange = onHueChange,
                 defaultSpeed = playback.defaultSpeed,
                 onDefaultSpeedChange = onDefaultSpeedChange,
+                onCloseApp = onCloseApp,
             )
             AppScreen.CATEGORY -> CategoryScreen(
                 category = requireNotNull(selectedCategory),
@@ -292,6 +298,8 @@ fun MiniPlayerApp(
                 onCycleRepeat = onCycleRepeat,
                 onUseDefaultSpeed = onUseDefaultSpeed,
                 onOpenQueue = { screen = AppScreen.QUEUE },
+                onSetSleepTimer = onSetSleepTimer,
+                onCancelSleepTimer = onCancelSleepTimer,
             )
             AppScreen.QUEUE -> QueueScreen(
                 queue = queue,
@@ -364,7 +372,6 @@ fun MiniPlayerApp(
 @Composable
 private fun HomeScreen(
     onOpenSettings: () -> Unit,
-    onCloseApp: () -> Unit,
     onOpenCategory: (LibraryCategory) -> Unit,
     hasAudioPermission: Boolean,
     isAudioPermissionPermanentlyDenied: Boolean,
@@ -395,12 +402,6 @@ private fun HomeScreen(
                         modifier = Modifier.semantics { contentDescription = "設定" },
                     ) {
                         Icon(Icons.Default.Settings, contentDescription = null)
-                    }
-                    IconButton(
-                        onClick = onCloseApp,
-                        modifier = Modifier.semantics { contentDescription = "關閉 App" },
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -1977,10 +1978,13 @@ private fun NowPlayingScreen(
     onCycleRepeat: () -> Unit,
     onUseDefaultSpeed: () -> Unit,
     onOpenQueue: () -> Unit,
+    onSetSleepTimer: (SleepTimerMode, Long) -> Unit,
+    onCancelSleepTimer: () -> Unit,
 ) {
     var isSeeking by remember { mutableStateOf(false) }
     var seekFraction by remember { mutableFloatStateOf(0f) }
     var showSpeedDialog by remember { mutableStateOf(false) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
     val seekInteractionSource = remember { MutableInteractionSource() }
     val isConnected = playback.phase != PlaybackPhase.CONNECTING && playback.connectionError == null
     val canControl = isConnected && playback.currentSongUri != null
@@ -2003,6 +2007,20 @@ private fun NowPlayingScreen(
             onUseDefaultSpeed = onUseDefaultSpeed,
         )
     }
+    if (showSleepTimerDialog) {
+        SleepTimerDialog(
+            playback = playback,
+            onDismiss = { showSleepTimerDialog = false },
+            onSet = { mode, durationMs ->
+                onSetSleepTimer(mode, durationMs)
+                showSleepTimerDialog = false
+            },
+            onCancel = {
+                onCancelSleepTimer()
+                showSleepTimerDialog = false
+            },
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -2014,6 +2032,25 @@ private fun NowPlayingScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showSleepTimerDialog = true }, enabled = canControl) {
+                        Icon(
+                            if (playback.sleepTimerMode != SleepTimerMode.OFF) {
+                                Icons.Outlined.Timer
+                            } else {
+                                Icons.Outlined.TimerOff
+                            },
+                            contentDescription = if (playback.sleepTimerMode != SleepTimerMode.OFF) {
+                                "睡眠定時器已啟用"
+                            } else {
+                                "設定睡眠定時器"
+                            },
+                            tint = if (playback.sleepTimerMode != SleepTimerMode.OFF) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
                     IconButton(onClick = onOpenQueue) {
                         Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "播放佇列")
                     }
@@ -2186,6 +2223,62 @@ private fun NowPlayingScreen(
 }
 
 @Composable
+private fun SleepTimerDialog(
+    playback: PlaybackState,
+    onDismiss: () -> Unit,
+    onSet: (SleepTimerMode, Long) -> Unit,
+    onCancel: () -> Unit,
+) {
+    val choices = listOf(
+        "5 分鐘" to 5 * 60_000L,
+        "10 分鐘" to 10 * 60_000L,
+        "15 分鐘" to 15 * 60_000L,
+        "30 分鐘" to 30 * 60_000L,
+        "45 分鐘" to 45 * 60_000L,
+        "1 小時" to 60 * 60_000L,
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("睡眠定時器", fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (playback.sleepTimerMode != SleepTimerMode.OFF) {
+                    Text(
+                        if (playback.sleepTimerMode == SleepTimerMode.END_OF_SONG) {
+                            "將於目前歌曲播完時停止"
+                        } else {
+                            "剩餘 ${formatDuration(playback.sleepTimerRemainingMs ?: 0L)}"
+                        },
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+                choices.forEach { (label, durationMs) ->
+                    TextButton(
+                        onClick = { onSet(SleepTimerMode.MINUTES, durationMs) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(label, modifier = Modifier.fillMaxWidth()) }
+                }
+                TextButton(
+                    onClick = { onSet(SleepTimerMode.END_OF_SONG, 0L) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("歌曲播完時", modifier = Modifier.fillMaxWidth()) }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onCancel,
+                enabled = playback.sleepTimerMode != SleepTimerMode.OFF,
+            ) { Text("取消定時器") }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("關閉") }
+        },
+    )
+}
+
+@Composable
 private fun PlaybackSpeedDialog(
     playback: PlaybackState,
     onDismiss: () -> Unit,
@@ -2354,6 +2447,7 @@ private fun SongSort.label(): String = when (this) {
 private fun SettingsScreen(
     settings: ThemeSettings,
     defaultSpeed: Float,
+    onCloseApp: () -> Unit,
     onBack: () -> Unit,
     onModeChange: (ThemeMode) -> Unit,
     onPresetChange: (PresetColor) -> Unit,
@@ -2426,6 +2520,18 @@ private fun SettingsScreen(
                     isCustom = settings.preset == null,
                     onHueChange = onHueChange,
                 )
+            }
+            item { HorizontalDivider() }
+            item { SectionTitle("應用程式", "管理應用程式") }
+            item {
+                OutlinedButton(
+                    onClick = onCloseApp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("關閉 App")
+                }
             }
             item { HorizontalDivider() }
             item {

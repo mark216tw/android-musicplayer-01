@@ -24,10 +24,10 @@
 
 - `MainActivity`：權限、Activity lifecycle、ViewModel 狀態收集及 UI callback 串接。
 - `MiniPlayerApp`：畫面、元件及 App 內導航狀態。
-- `MusicViewModel`：協調音樂庫、播放清單、MediaController、播放狀態與速度偏好。
+- `MusicViewModel`：協調音樂庫、播放清單、播放佇列、MediaController、播放狀態與速度偏好。
 - `MusicRepository`：查詢 Android MediaStore。
 - `PlaylistDatabase`：保存播放清單、歌曲 URI 關聯及排序。
-- `PlaybackService`：持有 ExoPlayer 與 MediaSession，負責背景播放、模式保存及錯誤恢復。
+- `PlaybackService`：持有 ExoPlayer 與 MediaSession，負責背景播放、佇列快照、睡眠定時器、模式保存及錯誤恢復。
 - `ThemeViewModel`：管理主題狀態與持久化。
 
 ```mermaid
@@ -41,6 +41,8 @@ flowchart LR
 
     MVM --> DAO[PlaylistDao]
     DAO --> ROOM[(Room<br/>playlists.db)]
+
+    SERVICE --> QROOM[(Room<br/>playback_queue.db)]
 
     MVM --> CTRL[MediaController]
     CTRL <--> SERVICE[PlaybackService]
@@ -104,6 +106,7 @@ mini-music-player/
 - `ThemeViewModel.settings`
 - `MusicViewModel.library`
 - `MusicViewModel.playback`
+- `MusicViewModel.queue`
 - `MusicViewModel.playlists`
 - `MusicViewModel.playlistDetail`
 
@@ -118,6 +121,7 @@ HOME
 ├─ PLAYLISTS
 │  └─ PLAYLIST
 └─ NOW_PLAYING
+   └─ QUEUE
 ```
 
 `NOW_PLAYING` 會記錄來源畫面，返回時回到原來源。Android 返回鍵由各畫面的 `BackHandler` 處理。
@@ -134,6 +138,7 @@ HOME
 - 播放清單總覽、明細與加入歌曲流程
 - 長按拖曳播放清單排序
 - 迷你播放器與現正播放
+- 播放佇列與睡眠定時器 Dialog
 - 播放速度 Dialog
 - 設定、權限、空白及錯誤狀態
 
@@ -244,6 +249,8 @@ erDiagram
 - 提供系統媒體通知與外部媒體控制。
 - 點擊媒體通知時透過 `PendingIntent` 開啟 `MainActivity`。
 - 保存及還原 shuffle、repeat。
+- 保存及還原播放佇列、目前項目與播放位置，還原後維持暫停。
+- 接收 MediaSession 自訂指令並管理睡眠定時器。
 - 執行分類錯誤後的有限自動跳過。
 
 ### 7.2 Controller 端
@@ -255,7 +262,8 @@ erDiagram
 1. 註冊 `Player.Listener`。
 2. 將 Player 狀態映射成 `PlaybackState`。
 3. 執行連線前暫存的播放要求。
-4. 每 500 ms 更新 position 與 duration。
+4. 查詢 Service 中的睡眠定時器狀態。
+5. 每 500 ms 更新 position、duration 與睡眠定時器剩餘時間。
 
 選歌時會將 UI 當下的歌曲清單轉成 MediaItem timeline：
 
@@ -263,7 +271,7 @@ erDiagram
 Song list → MediaItem list → setMediaItems → prepare → play
 ```
 
-MediaItem 使用歌曲 URI 字串作為 `mediaId`，並附帶曲名、藝人及專輯 metadata。
+MediaItem 使用 UUID 作為佇列項目 `mediaId`，歌曲 URI 保存在 request metadata，並附帶曲名、藝人、專輯及長度 metadata。相同歌曲因此可在佇列中存在多個獨立項目。
 
 ### 7.3 播放階段
 
@@ -333,11 +341,12 @@ Service 允許下列錯誤自動跳過：
 | 儲存技術 | 名稱 | 內容 |
 |---|---|---|
 | Room | `playlists.db` | 播放清單、歌曲 URI 關聯及排序 |
+| Room | `playback_queue.db` | 播放佇列項目、目前項目與播放位置快照 |
 | Preferences DataStore | `theme_settings` | 主題模式、預設色票與自訂色相 |
 | Preferences DataStore | `playback_settings` | 預設速度、單曲速度、shuffle、repeat |
 | SharedPreferences | `permission_state` | 是否曾要求媒體權限 |
 | 記憶體 | `MusicLibraryState` | MediaStore 掃描結果 |
-| ExoPlayer memory | timeline | 目前佇列、索引與播放位置 |
+| PlaybackService memory | sleep timer | 倒數截止時間或等待播放完畢的佇列項目 ID |
 
 Manifest 目前設定 `android:allowBackup="true"`，且沒有額外的 backup exclusion rules，因此 Room、DataStore 與 SharedPreferences 可能由 Android 系統備份及還原。播放清單保存的是裝置 MediaStore URI；資料還原至不同裝置後，這些 URI 可能失效，目前沒有自動驗證或重新連結策略。
 
@@ -357,9 +366,15 @@ OFF → ALL → ONE → OFF
 - 單曲速度 key 為 `song_speed_<SHA-256(uri)>`。
 - MediaItem 切換後由 `MusicViewModel` 讀取並套用單曲速度；若無保存值則使用全域預設。
 
-目前不持久化播放佇列、目前索引、播放位置或播放／暫停狀態。
+播放佇列在 timeline、切歌、seek 與播放狀態變更後以 debounce 保存，播放期間每 5 秒 checkpoint，Service 結束前再保存最後快照。重新啟動後還原佇列、目前項目及位置，但不自動播放。
 
-### 9.3 主題
+### 9.3 睡眠定時器
+
+`MusicViewModel` 透過 MediaSession custom command 設定、取消或查詢睡眠定時器；`PlaybackService` 是定時器狀態的權威來源，並向已連線 Controller 廣播變更。分鐘模式依 `SystemClock.elapsedRealtime()` 計算，時間到後暫停播放器；歌曲播完模式綁定設定當下的佇列 entry ID，自然切歌或單曲循環時暫停，手動切歌則取消。
+
+睡眠定時器只存在於播放服務記憶體，不在服務或程序終止後恢復。
+
+### 9.4 主題
 
 主題支援跟隨系統、淺色與深色模式，以及預設色票或自訂 HSL 色相。`ThemeViewModel` 立即更新 UI，並在短暫 debounce 後寫入 DataStore。
 
@@ -414,7 +429,7 @@ Activity 使用 Activity Result API 要求權限，並以 SharedPreferences 記�
 |---|---|---|---|---|
 | `debug` | `com.miniplayer.app` | `1.0.0` | 關閉 | Debug |
 | `release` | `com.miniplayer.app` | `1.0.0` | 關閉 | 未設定正式簽章 |
-| `prerelease` | `com.miniplayer.app.prerelease` | `1.0.0-prerelease` | 開啟 | Debug |
+| `prerelease` | `com.miniplayer.app` | `1.1.0-prerelease` | 開啟 | Debug |
 
 所有 Build Type 的 `versionCode` 目前為 `1`。Gradle configuration 時會以 UTC 時間產生 `BuildConfig.BUILD_NUMBER`，格式為 `yyyyMMdd.HHmmss.SSS`。
 

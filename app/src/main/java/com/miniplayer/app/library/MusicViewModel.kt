@@ -2,6 +2,7 @@ package com.miniplayer.app.library
 
 import android.app.Application
 import android.content.ComponentName
+import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,7 +11,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.miniplayer.app.playback.PlaybackService
 import com.miniplayer.app.playback.PlaybackPreferences
@@ -18,6 +22,12 @@ import com.miniplayer.app.playback.PlaybackErrorClassifier
 import com.miniplayer.app.playback.PlaybackFailure
 import com.miniplayer.app.playback.PlaybackPhase
 import com.miniplayer.app.playback.PlaybackQueueState
+import com.miniplayer.app.playback.SLEEP_TIMER_COMMAND
+import com.miniplayer.app.playback.SLEEP_TIMER_DEADLINE_MS
+import com.miniplayer.app.playback.SLEEP_TIMER_DURATION_MS
+import com.miniplayer.app.playback.SLEEP_TIMER_ENTRY_ID
+import com.miniplayer.app.playback.SLEEP_TIMER_MODE
+import com.miniplayer.app.playback.SleepTimerMode
 import com.miniplayer.app.playback.QueueItem
 import com.miniplayer.app.playback.buildPlaybackQueueState
 import com.miniplayer.app.playback.createQueueMediaItem
@@ -68,6 +78,8 @@ data class PlaybackState(
     val phase: PlaybackPhase = PlaybackPhase.CONNECTING,
     val failure: PlaybackFailure? = null,
     val connectionError: String? = null,
+    val sleepTimerMode: SleepTimerMode = SleepTimerMode.OFF,
+    val sleepTimerRemainingMs: Long? = null,
 )
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
@@ -91,6 +103,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingPlayback: Pair<List<Song>, Int>? = null
     private val pendingControllerActions = mutableListOf<(MediaController) -> Unit>()
     private var scanGeneration = 0
+    private var sleepTimerDeadlineMs: Long? = null
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -134,6 +147,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             while (isActive) {
                 controller?.let(::updatePlaybackPosition)
+                updateSleepTimerState()
                 delay(500)
             }
         }
@@ -161,6 +175,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         connectionError = "播放服務已中斷，請重新連線。",
                     )
                 }
+
+                override fun onCustomCommand(
+                    controller: MediaController,
+                    command: SessionCommand,
+                    args: Bundle,
+                ): ListenableFuture<SessionResult> {
+                    if (command.customAction == SLEEP_TIMER_COMMAND) updateSleepTimerState(args)
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
             })
             .buildAsync()
         controllerFuture = future
@@ -172,6 +195,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         connected.addListener(playerListener)
                         updatePlayback(connected)
                         updateQueue(connected)
+                        querySleepTimer(connected)
                         pendingPlayback?.let { (songs, index) -> playNow(connected, songs, index) }
                         pendingPlayback = null
                         pendingControllerActions.toList().also { pendingControllerActions.clear() }
@@ -293,6 +317,66 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun playSongs(songs: List<Song>, index: Int = 0) {
         if (songs.isEmpty() || index !in songs.indices) return
         controller?.let { playNow(it, songs, index) } ?: run { pendingPlayback = songs to index }
+    }
+
+    fun setSleepTimer(mode: SleepTimerMode, durationMs: Long = 0L) {
+        val connected = controller ?: return
+        val entryId = connected.currentMediaItem?.mediaId
+        if (mode == SleepTimerMode.END_OF_SONG && entryId == null) return
+        val args = Bundle().apply {
+            putString(SLEEP_TIMER_MODE, mode.name)
+            putLong(SLEEP_TIMER_DURATION_MS, durationMs)
+            putString(SLEEP_TIMER_ENTRY_ID, entryId)
+        }
+        connected.sendCustomCommand(SessionCommand(SLEEP_TIMER_COMMAND, Bundle()), args)
+        sleepTimerDeadlineMs = if (mode == SleepTimerMode.MINUTES) {
+            android.os.SystemClock.elapsedRealtime() + durationMs
+        } else null
+        _playback.value = _playback.value.copy(
+            sleepTimerMode = mode,
+            sleepTimerRemainingMs = if (mode == SleepTimerMode.MINUTES) durationMs else null,
+        )
+    }
+
+    fun cancelSleepTimer() {
+        setSleepTimer(SleepTimerMode.OFF)
+    }
+
+    private fun updateSleepTimerState() {
+        val deadline = sleepTimerDeadlineMs ?: return
+        val remaining = (deadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        if (remaining == 0L) {
+            sleepTimerDeadlineMs = null
+            _playback.value = _playback.value.copy(
+                sleepTimerMode = SleepTimerMode.OFF,
+                sleepTimerRemainingMs = null,
+            )
+        } else {
+            _playback.value = _playback.value.copy(sleepTimerRemainingMs = remaining)
+        }
+    }
+
+    private fun querySleepTimer(controller: MediaController) {
+        val future = controller.sendCustomCommand(SessionCommand(SLEEP_TIMER_COMMAND, Bundle()), Bundle())
+        future.addListener(
+            { runCatching { future.get() }.getOrNull()?.extras?.let(::updateSleepTimerState) },
+            ContextCompat.getMainExecutor(getApplication()),
+        )
+    }
+
+    private fun updateSleepTimerState(state: Bundle) {
+        val mode = state.getString(SLEEP_TIMER_MODE)?.let {
+            runCatching { SleepTimerMode.valueOf(it) }.getOrNull()
+        } ?: SleepTimerMode.OFF
+        sleepTimerDeadlineMs = state.getLong(SLEEP_TIMER_DEADLINE_MS).takeIf {
+            mode == SleepTimerMode.MINUTES && it > 0L
+        }
+        _playback.value = _playback.value.copy(
+            sleepTimerMode = mode,
+            sleepTimerRemainingMs = sleepTimerDeadlineMs?.let {
+                (it - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+            },
+        )
     }
 
     fun addToQueue(song: Song) {
@@ -549,6 +633,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             hasPrevious = player.previousMediaItemIndex.let { it != C.INDEX_UNSET && it != player.currentMediaItemIndex },
             phase = phase,
             failure = failure,
+            sleepTimerMode = _playback.value.sleepTimerMode,
+            sleepTimerRemainingMs = _playback.value.sleepTimerRemainingMs,
         )
     }
 

@@ -61,7 +61,7 @@ mini-music-player/
 |---|---|---|---|---|
 | `debug` | `com.miniplayer.app` | `1.0.0` | 關閉 | Debug |
 | `release` | `com.miniplayer.app` | `1.0.0` | 關閉 | 未設定正式簽章 |
-| `prerelease` | `com.miniplayer.app.prerelease` | `1.0.0-prerelease` | 開啟 | Debug |
+| `prerelease` | `com.miniplayer.app` | `1.1.0-prerelease` | 開啟 | Debug |
 
 所有 Build Type 的 Version Code 目前皆為 `1`。`prerelease` 僅供測試，不應上架應用程式商店。
 

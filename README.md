@@ -1,8 +1,8 @@
 # mini 音樂播放器
 
-一款使用 Kotlin 與 Jetpack Compose 開發的 Android 離線音樂播放器。應用程式透過 Android `MediaStore` 讀取裝置上的音樂，支援分類瀏覽、搜尋、播放清單、背景播放與播放速度設定。
+一款使用 Kotlin 與 Jetpack Compose 開發的 Android 離線音樂播放器。應用程式透過 Android `MediaStore` 讀取裝置上的音樂，支援分類瀏覽、搜尋、播放清單、播放佇列、背景播放與睡眠定時器。
 
-> 目前版本為 `1.0.0-prerelease`。這是使用 Debug 金鑰簽署的測試預發行版本，不是正式上線版本。
+> 目前版本為 `1.1.0-prerelease`。這是使用 Debug 金鑰簽署的測試預發行版本，不是正式上線版本。
 
 ## 主要功能
 
@@ -15,6 +15,8 @@
 - 背景播放、系統媒體控制及通知列控制
 - 播放／暫停、上一首、下一首、進度調整、隨機與循環播放，並保存隨機及循環模式
 - 全域預設速度及可記憶的單曲播放速度
+- 可檢視、編輯、排序及保存的播放佇列，並在程序重啟後恢復佇列與位置
+- 5 至 60 分鐘或目前歌曲播完時停止的睡眠定時器
 - 分類播放錯誤並限制連續自動跳過次數
 - 淺色、深色、跟隨系統與自訂主題色
 
@@ -30,7 +32,7 @@
 3. 在 Android 裝置上允許從該來源安裝 APK。
 4. 開啟應用程式並授予音樂／音訊讀取權限。
 
-預發行 APK 的 Application ID 為 `com.miniplayer.app.prerelease`，Version Name 為 `1.0.0-prerelease`，可與未使用相同 Application ID 的正式版本並存。
+預發行 APK 的 Application ID 為 `com.miniplayer.app`，與 Debug APK 相同；Version Name 為 `1.1.0-prerelease`。使用相同 Debug 簽章安裝時，兩種 APK 會互相覆蓋，不能同時安裝。
 
 ## 文件
 
@@ -53,13 +55,13 @@
 - Room、DataStore、ViewModel、StateFlow
 - Android Gradle Plugin 8.7.3、Gradle Wrapper 8.9
 
-專案採單一 `:app` 模組。音樂檔案不會匯入或複製至應用程式，音樂庫資料由 `MediaStore` 重新建立；播放清單存於 Room，主題、播放速度、隨機及循環偏好存於 DataStore。
+專案採單一 `:app` 模組。音樂檔案不會匯入或複製至應用程式，音樂庫資料由 `MediaStore` 重新建立；播放清單與播放佇列快照存於 Room，主題、播放速度、隨機及循環偏好存於 DataStore。
 
 ## 已知限制
 
 - 僅支援裝置上的本機音樂，不支援串流或雲端來源。
 - 尚未提供專輯封面、歌詞、等化器與下載功能。
-- 播放佇列與播放位置不保證在程序重啟後恢復。
+- 睡眠定時器不會在播放服務被系統終止後恢復。
 - `release` Build Type 尚未設定正式發行簽章。
 
 ## 授權

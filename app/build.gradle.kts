@@ -22,8 +22,8 @@ android {
         applicationId = "com.miniplayer.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         buildConfigField("String", "BUILD_NUMBER", "\"$buildNumber\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -40,7 +40,6 @@ android {
         }
         create("prerelease") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".prerelease"
             versionNameSuffix = "-prerelease"
             isMinifyEnabled = true
             isShrinkResources = true
