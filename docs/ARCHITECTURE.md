@@ -1,6 +1,6 @@
 # 系統架構與技術文件
 
-最後更新：2026-09-10
+最後更新：2026-12-20
 
 ## 1. 文件目的
 
@@ -24,7 +24,7 @@
 
 - `MainActivity`：權限、Activity lifecycle、ViewModel 狀態收集及 UI callback 串接。
 - `MiniPlayerApp`：畫面、元件及 App 內導航狀態。
-- `MusicViewModel`：協調音樂庫、播放清單、播放佇列、MediaController、播放狀態與速度偏好。
+- `MusicViewModel`：協調音樂庫、播放清單、播放佇列、MediaController、播放狀態、封面載入與速度偏好。
 - `MusicRepository`：查詢 Android MediaStore。
 - `PlaylistDatabase`：保存播放清單、歌曲 URI 關聯及排序。
 - `PlaybackService`：持有 ExoPlayer 與 MediaSession，負責背景播放、佇列快照、睡眠定時器、模式保存及錯誤恢復。
@@ -86,7 +86,7 @@ mini-music-player/
 |---|---|---|
 | `com.miniplayer.app` | `MainActivity.kt` | App 入口、權限、狀態收集與事件串接 |
 | `library` | `Song.kt`、`MusicRepository.kt`、`MusicViewModel.kt` | 音樂模型、MediaStore 查詢與主要應用狀態 |
-| `playback` | `PlaybackService.kt`、`PlaybackPreferences.kt`、`PlaybackModels.kt` | 背景播放、播放偏好、階段、錯誤分類與恢復政策 |
+| `playback` | `PlaybackService.kt`、`PlaybackPreferences.kt`、`PlaybackModels.kt`、`PlaybackArtworkLoader.kt` | 背景播放、播放偏好、階段、錯誤分類、恢復政策與封面解碼快取 |
 | `playlist` | `PlaylistDatabase.kt` | Room entities、DAO、transaction 與清單排序 |
 | `theme` | `ThemeSettings.kt`、`ThemePreferences.kt`、`ThemeViewModel.kt`、`MiniPlayerTheme.kt` | 主題模型、偏好與 Material 3 配色 |
 | `ui` | `MiniPlayerApp.kt` | 所有 Compose 畫面、元件及本機導航 |
@@ -273,7 +273,19 @@ Song list → MediaItem list → setMediaItems → prepare → play
 
 MediaItem 使用 UUID 作為佇列項目 `mediaId`，歌曲 URI 保存在 request metadata，並附帶曲名、藝人、專輯及長度 metadata。相同歌曲因此可在佇列中存在多個獨立項目。
 
-### 7.3 播放階段
+### 7.3 專輯封面
+
+`PlaybackState.artwork` 由 `MusicViewModel` 維護。歌曲變更或播放器中繼資料更新時，封面載入流程如下：
+
+1. 先檢查目前 URI 的記憶體快取，或沿用目前播放狀態已載入的封面。
+2. 取用播放器 `mediaMetadata.artworkData` 的內嵌圖片。
+3. 沒有內嵌圖片時，`PlaybackArtworkLoader` 在 `Dispatchers.IO` 以 `MediaMetadataRetriever` 讀取歌曲內嵌圖片。
+4. 仍無法取得且 Android 10（API 29）以上時，使用 `ContentResolver.loadThumbnail` 取得系統縮圖。
+5. 圖片以 `inSampleSize` 降低取樣尺寸，最長邊限制為 768px，並以 URI 為鍵快取 8 筆 `ImageBitmap`。
+
+載入工作會在切換歌曲或 ViewModel 清除時取消，完成後只於 URI 仍相符時寫回，避免舊封面覆蓋目前歌曲。迷你播放器與現正播放畫面顯示封面，無封面或載入失敗時顯示音樂圖示占位。目前尚未設定 Media3 `artworkUri`，因此系統媒體通知不顯示封面。
+
+### 7.4 播放階段
 
 | App phase | 來源／意義 |
 |---|---|
@@ -427,17 +439,19 @@ Activity 使用 Activity Result API 要求權限，並以 SharedPreferences 記�
 
 | Build Type | Application ID | Version Name | R8／資源縮減 | 簽章 |
 |---|---|---|---|---|
-| `debug` | `com.miniplayer.app` | `1.0.0` | 關閉 | Debug |
-| `release` | `com.miniplayer.app` | `1.0.0` | 關閉 | 未設定正式簽章 |
-| `prerelease` | `com.miniplayer.app` | `1.1.0-prerelease` | 開啟 | Debug |
+| `debug` | `com.miniplayer.app` | `1.2.0` | 關閉 | Debug |
+| `release` | `com.miniplayer.app` | `1.2.0` | 關閉 | 未設定正式簽章 |
+| `prerelease` | `com.miniplayer.app` | `1.2.0-prerelease` | 開啟 | Debug |
 
-所有 Build Type 的 `versionCode` 目前為 `1`。Gradle configuration 時會以 UTC 時間產生 `BuildConfig.BUILD_NUMBER`，格式為 `yyyyMMdd.HHmmss.SSS`。
+所有 Build Type 的 `versionCode` 目前為 `3`。Gradle configuration 時會以 UTC 時間產生 `BuildConfig.BUILD_NUMBER`，格式為 `yyyyMMdd.HHmmss.SSS`。
 
 ## 12. 測試現況
 
-目前有一個 JUnit 4 測試類別：
+目前有三個 JUnit 4 測試類別：
 
 - `app/src/test/java/com/miniplayer/app/playback/PlaybackModelsTest.kt`
+- `app/src/test/java/com/miniplayer/app/playback/PlaybackQueueStateTest.kt`
+- `app/src/test/java/com/miniplayer/app/playback/PlaybackArtworkLoaderTest.kt`
 
 測試範圍：
 
@@ -446,6 +460,8 @@ Activity 使用 Activity Result API 要求權限，並以 SharedPreferences 記�
 - 權限錯誤不自動跳過。
 - 不重訪失敗項目。
 - Recovery policy reset。
+- 播放佇列狀態處理。
+- 封面解碼取樣尺寸計算。
 
 目前沒有 Room、ViewModel、Compose UI、MediaSession Service、MediaStore 或 instrumented tests，也沒有 CI workflow。
 
@@ -463,7 +479,7 @@ Activity 使用 Activity Result API 要求權限，並以 SharedPreferences 記�
 - 單首加入播放清單的 position 查詢與 insert 不在同一 transaction。
 - 播放清單內歌曲尚未支援拖曳排序。
 - 播放 Service 與 ViewModel 共同持有播放政策；單曲速度仍由 ViewModel 套用。
-- 佇列、索引與播放位置未持久化。
+- 專輯封面僅顯示於 App 內迷你播放器與現正播放，歌曲列表與系統媒體通知尚未顯示，也未查詢 MediaStore `ALBUM_ID`。
 - 播放位置 ticker 在 ViewModel 生命週期內每 500 ms 執行，未依畫面可見性節流。
 - 正式 `release` 尚未配置正式簽章，R8 目前只在 `prerelease` 啟用。
 - UI 文字大多硬編碼於 Kotlin，完整在地化與部分無障礙語意尚未完成。

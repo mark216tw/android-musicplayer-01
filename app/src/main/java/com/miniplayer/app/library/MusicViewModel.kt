@@ -3,6 +3,7 @@ package com.miniplayer.app.library
 import android.app.Application
 import android.content.ComponentName
 import android.os.Bundle
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,6 +17,7 @@ import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.miniplayer.app.playback.PlaybackArtworkLoader
 import com.miniplayer.app.playback.PlaybackService
 import com.miniplayer.app.playback.PlaybackPreferences
 import com.miniplayer.app.playback.PlaybackErrorClassifier
@@ -63,6 +65,7 @@ data class PlaybackState(
     val currentSongUri: String? = null,
     val title: String = "尚未播放",
     val artist: String = "選擇一首歌曲開始",
+    val artwork: ImageBitmap? = null,
     val isPlaying: Boolean = false,
     val playWhenReady: Boolean = false,
     val positionMs: Long = 0L,
@@ -85,6 +88,7 @@ data class PlaybackState(
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = MusicRepository(application)
     private val playbackPreferences = PlaybackPreferences(application)
+    private val artworkLoader = PlaybackArtworkLoader(application)
     private val playlistDao = PlaylistDatabase.get(application).playlistDao()
     private val _playlists = MutableStateFlow<List<PlaylistSummary>>(emptyList())
     val playlists: StateFlow<List<PlaylistSummary>> = _playlists.asStateFlow()
@@ -104,6 +108,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val pendingControllerActions = mutableListOf<(MediaController) -> Unit>()
     private var scanGeneration = 0
     private var sleepTimerDeadlineMs: Long? = null
+    private var artworkJob: Job? = null
+    private var currentArtworkUri: String? = null
+    private var artworkAttemptedFallback = false
+    private var artworkAttemptedEmbedded = false
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -605,7 +613,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun updatePlayback(player: Player) {
+        val currentUri = player.currentMediaItem?.queueUri()
         val metadata = player.currentMediaItem?.mediaMetadata
+        val embeddedArtwork = player.mediaMetadata.artworkData
+        val preservedArtwork = when {
+            currentUri == null -> null
+            currentUri == currentArtworkUri -> _playback.value.artwork
+            else -> artworkLoader.getCached(currentUri)
+        }
         val duration = player.duration.takeUnless { it == C.TIME_UNSET || it < 0 } ?: 0L
         val failure = player.playerError?.let(PlaybackErrorClassifier::classify)
         val phase = when {
@@ -616,7 +631,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             else -> PlaybackPhase.IDLE
         }
         _playback.value = PlaybackState(
-            currentSongUri = player.currentMediaItem?.queueUri(),
+            currentSongUri = currentUri,
+            artwork = preservedArtwork,
             title = metadata?.title?.toString() ?: "尚未播放",
             artist = metadata?.artist?.toString() ?: "選擇一首歌曲開始",
             isPlaying = player.isPlaying,
@@ -636,6 +652,48 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             sleepTimerMode = _playback.value.sleepTimerMode,
             sleepTimerRemainingMs = _playback.value.sleepTimerRemainingMs,
         )
+        syncArtwork(currentUri, embeddedArtwork)
+    }
+
+    private fun syncArtwork(uri: String?, embeddedArtwork: ByteArray?) {
+        if (uri == null) {
+            artworkJob?.cancel()
+            artworkJob = null
+            currentArtworkUri = null
+            artworkAttemptedFallback = false
+            artworkAttemptedEmbedded = false
+            return
+        }
+        val uriChanged = uri != currentArtworkUri
+        if (uriChanged) {
+            currentArtworkUri = uri
+            artworkAttemptedFallback = false
+            artworkAttemptedEmbedded = false
+        }
+        val cached = artworkLoader.getCached(uri)
+        if (cached != null) {
+            artworkJob?.cancel()
+            artworkJob = null
+            if (_playback.value.artwork !== cached) {
+                _playback.value = _playback.value.copy(artwork = cached)
+            }
+            return
+        }
+        val hasEmbedded = embeddedArtwork != null && embeddedArtwork.isNotEmpty()
+        val shouldLoad = if (hasEmbedded) !artworkAttemptedEmbedded else !artworkAttemptedFallback
+        if (!shouldLoad) return
+        if (hasEmbedded) {
+            artworkAttemptedEmbedded = true
+        } else {
+            artworkAttemptedFallback = true
+        }
+        artworkJob?.cancel()
+        artworkJob = viewModelScope.launch {
+            val loaded = artworkLoader.load(uri, embeddedArtwork)
+            if (currentArtworkUri == uri && _playback.value.artwork !== loaded) {
+                _playback.value = _playback.value.copy(artwork = loaded)
+            }
+        }
     }
 
     private fun updatePlaybackPosition(player: Player) {
@@ -684,6 +742,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         controller?.removeListener(playerListener)
+        artworkJob?.cancel()
         controllerFuture?.let(MediaController::releaseFuture)
         controller = null
         super.onCleared()

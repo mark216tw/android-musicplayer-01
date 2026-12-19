@@ -59,11 +59,11 @@ mini-music-player/
 
 | Build Type | Application ID | Version Name | R8／資源縮減 | 簽章 |
 |---|---|---|---|---|
-| `debug` | `com.miniplayer.app` | `1.0.0` | 關閉 | Debug |
-| `release` | `com.miniplayer.app` | `1.0.0` | 關閉 | 未設定正式簽章 |
-| `prerelease` | `com.miniplayer.app` | `1.1.0-prerelease` | 開啟 | Debug |
+| `debug` | `com.miniplayer.app` | `1.2.0` | 關閉 | Debug |
+| `release` | `com.miniplayer.app` | `1.2.0` | 關閉 | 未設定正式簽章 |
+| `prerelease` | `com.miniplayer.app` | `1.2.0-prerelease` | 開啟 | Debug |
 
-所有 Build Type 的 Version Code 目前皆為 `1`。`prerelease` 僅供測試，不應上架應用程式商店。
+所有 Build Type 的 Version Code 目前皆為 `3`。`prerelease` 僅供測試，不應上架應用程式商店。
 
 ## 建置指令
 
@@ -101,7 +101,7 @@ app/build/outputs/apk/prerelease/app-prerelease.apk
 .\gradlew.bat connectedDebugAndroidTest
 ```
 
-目前已有播放錯誤分類與自動恢復政策的 JUnit 單元測試；尚未加入儀器測試。新增功能時應優先補上 ViewModel、Room DAO、MediaSession Service 與 Compose UI 測試。
+目前已有播放錯誤分類與自動恢復政策、佇列狀態及封面解碼取樣尺寸的 JUnit 單元測試；尚未加入儀器測試。新增功能時應優先補上 ViewModel、Room DAO、MediaSession Service 與 Compose UI 測試。
 
 ## 發行流程
 
