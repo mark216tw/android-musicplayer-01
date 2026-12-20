@@ -278,12 +278,12 @@ MediaItem 使用 UUID 作為佇列項目 `mediaId`，歌曲 URI 保存在 reques
 `PlaybackState.artwork` 由 `MusicViewModel` 維護。歌曲變更或播放器中繼資料更新時，封面載入流程如下：
 
 1. 先檢查目前 URI 的記憶體快取，或沿用目前播放狀態已載入的封面。
-2. 取用播放器 `mediaMetadata.artworkData` 的內嵌圖片。
-3. 沒有內嵌圖片時，`PlaybackArtworkLoader` 在 `Dispatchers.IO` 以 `MediaMetadataRetriever` 讀取歌曲內嵌圖片。
-4. 仍無法取得且 Android 10（API 29）以上時，使用 `ContentResolver.loadThumbnail` 取得系統縮圖。
-5. 圖片以 `inSampleSize` 降低取樣尺寸，最長邊限制為 768px，並以 URI 為鍵快取 8 筆 `ImageBitmap`。
+2. 未快取時，`PlaybackArtworkLoader` 在 `Dispatchers.IO` 以歌曲 URI 為來源：先由 `MediaMetadataRetriever` 讀取內嵌圖片，Android 10（API 29）以上再嘗試 `ContentResolver.loadThumbnail`。
+3. 取得目前歌曲封面後，背景依序預先載入佇列中上一首與下一首的封面。
+4. 當播放器發出中繼資料更新且不是歌曲切換事件時（`shouldUseMetadataArtworkFallback`），才將 `mediaMetadata.artworkData` 視為後備封面解碼。
+5. 圖片以 `inSampleSize` 降低取樣尺寸，最長邊限制為 768px，並以 URI 為鍵快取 12 筆 `ImageBitmap`。
 
-載入工作會在切換歌曲或 ViewModel 清除時取消，完成後只於 URI 仍相符時寫回，避免舊封面覆蓋目前歌曲。迷你播放器與現正播放畫面顯示封面，無封面或載入失敗時顯示音樂圖示占位。目前尚未設定 Media3 `artworkUri`，因此系統媒體通知不顯示封面。
+載入與預先載入工作會在切換歌曲或 ViewModel 清除時取消，完成後只於 URI 仍相符時寫回，避免舊封面覆蓋目前歌曲。迷你播放器與現正播放畫面顯示封面，無封面或載入失敗時顯示音樂圖示占位。目前尚未設定 Media3 `artworkUri`，因此系統媒體通知不顯示封面。
 
 ### 7.4 播放階段
 
@@ -297,6 +297,8 @@ MediaItem 使用 UUID 作為佇列項目 `mediaId`，歌曲 URI 保存在 reques
 | `ERROR` | Player error 或 Controller 連線錯誤 |
 
 播放結束後按播放鍵，會依目前 shuffle order 找到第一個項目並重新播放整個佇列。
+
+迷你播放器與現正播放畫面的連線、緩衝狀態會延遲 350 ms 才顯示，避免短暫緩衝造成閃爍；現正播放另以封面底部浮層呈現連線與緩衝狀態，速度標籤則位於標題列。
 
 ```mermaid
 stateDiagram-v2
@@ -439,11 +441,11 @@ Activity 使用 Activity Result API 要求權限，並以 SharedPreferences 記�
 
 | Build Type | Application ID | Version Name | R8／資源縮減 | 簽章 |
 |---|---|---|---|---|
-| `debug` | `com.miniplayer.app` | `1.2.0` | 關閉 | Debug |
-| `release` | `com.miniplayer.app` | `1.2.0` | 關閉 | 未設定正式簽章 |
-| `prerelease` | `com.miniplayer.app` | `1.2.0-prerelease` | 開啟 | Debug |
+| `debug` | `com.miniplayer.app` | `1.3.0` | 關閉 | Debug |
+| `release` | `com.miniplayer.app` | `1.3.0` | 關閉 | 未設定正式簽章 |
+| `prerelease` | `com.miniplayer.app` | `1.3.0-prerelease` | 開啟 | Debug |
 
-所有 Build Type 的 `versionCode` 目前為 `3`。Gradle configuration 時會以 UTC 時間產生 `BuildConfig.BUILD_NUMBER`，格式為 `yyyyMMdd.HHmmss.SSS`。
+所有 Build Type 的 `versionCode` 目前為 `4`。Gradle configuration 時會以 UTC 時間產生 `BuildConfig.BUILD_NUMBER`，格式為 `yyyyMMdd.HHmmss.SSS`。
 
 ## 12. 測試現況
 
@@ -462,6 +464,7 @@ Activity 使用 Activity Result API 要求權限，並以 SharedPreferences 記�
 - Recovery policy reset。
 - 播放佇列狀態處理。
 - 封面解碼取樣尺寸計算。
+- 封面中繼資料後備判斷。
 
 目前沒有 Room、ViewModel、Compose UI、MediaSession Service、MediaStore 或 instrumented tests，也沒有 CI workflow。
 

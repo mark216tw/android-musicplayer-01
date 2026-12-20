@@ -18,6 +18,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.miniplayer.app.playback.PlaybackArtworkLoader
+import com.miniplayer.app.playback.shouldUseMetadataArtworkFallback
 import com.miniplayer.app.playback.PlaybackService
 import com.miniplayer.app.playback.PlaybackPreferences
 import com.miniplayer.app.playback.PlaybackErrorClassifier
@@ -109,13 +110,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var scanGeneration = 0
     private var sleepTimerDeadlineMs: Long? = null
     private var artworkJob: Job? = null
+    private var artworkPrefetchJob: Job? = null
     private var currentArtworkUri: String? = null
+    private var pendingPrefetchUris: List<String> = emptyList()
+    private var lastPrefetchedUris: List<String> = emptyList()
+    private var artworkAttemptedUri = false
     private var artworkAttemptedFallback = false
-    private var artworkAttemptedEmbedded = false
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
-            updatePlayback(player)
+            val allowMetadataFallback = shouldUseMetadataArtworkFallback(
+                metadataChanged = events.contains(Player.EVENT_MEDIA_METADATA_CHANGED),
+                mediaItemTransitioned = events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION),
+            )
+            updatePlayback(player, allowMetadataFallback = allowMetadataFallback)
             updateQueue(player)
         }
 
@@ -612,10 +620,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         controller.play()
     }
 
-    private fun updatePlayback(player: Player) {
+    private fun updatePlayback(player: Player, allowMetadataFallback: Boolean = false) {
         val currentUri = player.currentMediaItem?.queueUri()
         val metadata = player.currentMediaItem?.mediaMetadata
-        val embeddedArtwork = player.mediaMetadata.artworkData
+        val fallbackEmbeddedArtwork = if (allowMetadataFallback) player.mediaMetadata.artworkData else null
         val preservedArtwork = when {
             currentUri == null -> null
             currentUri == currentArtworkUri -> _playback.value.artwork
@@ -652,23 +660,40 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             sleepTimerMode = _playback.value.sleepTimerMode,
             sleepTimerRemainingMs = _playback.value.sleepTimerRemainingMs,
         )
-        syncArtwork(currentUri, embeddedArtwork)
+        val adjacentUris = listOf(player.nextMediaItemIndex, player.previousMediaItemIndex)
+            .asSequence()
+            .filter { it != C.INDEX_UNSET && it != player.currentMediaItemIndex && it in 0 until player.mediaItemCount }
+            .mapNotNull { player.getMediaItemAt(it).queueUri() }
+            .filter { it != currentUri }
+            .distinct()
+            .toList()
+        syncArtwork(currentUri, fallbackEmbeddedArtwork, adjacentUris)
     }
 
-    private fun syncArtwork(uri: String?, embeddedArtwork: ByteArray?) {
+    private fun syncArtwork(
+        uri: String?,
+        fallbackEmbeddedArtwork: ByteArray?,
+        adjacentUris: List<String>,
+    ) {
         if (uri == null) {
             artworkJob?.cancel()
             artworkJob = null
+            artworkPrefetchJob?.cancel()
+            artworkPrefetchJob = null
             currentArtworkUri = null
+            pendingPrefetchUris = emptyList()
+            lastPrefetchedUris = emptyList()
+            artworkAttemptedUri = false
             artworkAttemptedFallback = false
-            artworkAttemptedEmbedded = false
             return
         }
-        val uriChanged = uri != currentArtworkUri
-        if (uriChanged) {
+        pendingPrefetchUris = adjacentUris
+        if (uri != currentArtworkUri) {
+            artworkJob?.cancel()
+            artworkJob = null
             currentArtworkUri = uri
+            artworkAttemptedUri = false
             artworkAttemptedFallback = false
-            artworkAttemptedEmbedded = false
         }
         val cached = artworkLoader.getCached(uri)
         if (cached != null) {
@@ -677,21 +702,55 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (_playback.value.artwork !== cached) {
                 _playback.value = _playback.value.copy(artwork = cached)
             }
+            scheduleArtworkPrefetch(adjacentUris)
             return
         }
-        val hasEmbedded = embeddedArtwork != null && embeddedArtwork.isNotEmpty()
-        val shouldLoad = if (hasEmbedded) !artworkAttemptedEmbedded else !artworkAttemptedFallback
-        if (!shouldLoad) return
-        if (hasEmbedded) {
-            artworkAttemptedEmbedded = true
-        } else {
-            artworkAttemptedFallback = true
+        if (!artworkAttemptedUri) {
+            artworkAttemptedUri = true
+            artworkJob?.cancel()
+            artworkJob = viewModelScope.launch {
+                val loaded = artworkLoader.load(uri)
+                if (currentArtworkUri == uri && _playback.value.artwork !== loaded) {
+                    _playback.value = _playback.value.copy(artwork = loaded)
+                }
+                if (currentArtworkUri == uri) {
+                    scheduleArtworkPrefetch(pendingPrefetchUris)
+                }
+            }
+            return
         }
-        artworkJob?.cancel()
+        val hasFallback = fallbackEmbeddedArtwork != null && fallbackEmbeddedArtwork.isNotEmpty()
+        if (!hasFallback || artworkAttemptedFallback || artworkJob?.isActive == true) {
+            if (artworkJob?.isActive != true) scheduleArtworkPrefetch(adjacentUris)
+            return
+        }
+        artworkAttemptedFallback = true
         artworkJob = viewModelScope.launch {
-            val loaded = artworkLoader.load(uri, embeddedArtwork)
-            if (currentArtworkUri == uri && _playback.value.artwork !== loaded) {
+            val loaded = artworkLoader.loadEmbeddedFallback(uri, fallbackEmbeddedArtwork)
+            if (currentArtworkUri == uri && loaded != null && _playback.value.artwork !== loaded) {
                 _playback.value = _playback.value.copy(artwork = loaded)
+            }
+            if (currentArtworkUri == uri) {
+                scheduleArtworkPrefetch(pendingPrefetchUris)
+            }
+        }
+    }
+
+    private fun scheduleArtworkPrefetch(uris: List<String>) {
+        if (uris.isEmpty()) {
+            artworkPrefetchJob?.cancel()
+            artworkPrefetchJob = null
+            lastPrefetchedUris = emptyList()
+            return
+        }
+        if (uris == lastPrefetchedUris) return
+        val uncached = uris.filter { artworkLoader.getCached(it) == null }
+        lastPrefetchedUris = uris
+        if (uncached.isEmpty()) return
+        artworkPrefetchJob?.cancel()
+        artworkPrefetchJob = viewModelScope.launch {
+            for (targetUri in uncached) {
+                artworkLoader.prefetch(targetUri)
             }
         }
     }
@@ -743,6 +802,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         controller?.removeListener(playerListener)
         artworkJob?.cancel()
+        artworkPrefetchJob?.cancel()
         controllerFuture?.let(MediaController::releaseFuture)
         controller = null
         super.onCleared()

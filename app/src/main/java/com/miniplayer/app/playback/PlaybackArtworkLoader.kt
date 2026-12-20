@@ -21,6 +21,11 @@ internal fun calculateInSampleSize(width: Int, height: Int, maxSizePx: Int): Int
     return sampleSize
 }
 
+internal fun shouldUseMetadataArtworkFallback(
+    metadataChanged: Boolean,
+    mediaItemTransitioned: Boolean,
+): Boolean = metadataChanged && !mediaItemTransitioned
+
 class PlaybackArtworkLoader(
     private val context: Context,
     private val maxSizePx: Int = DEFAULT_MAX_SIZE_PX,
@@ -30,15 +35,27 @@ class PlaybackArtworkLoader(
 
     fun getCached(uri: String): ImageBitmap? = cache.get(uri)
 
-    suspend fun load(uri: String, embeddedArtwork: ByteArray?): ImageBitmap? = withContext(Dispatchers.IO) {
-        val decoded = embeddedArtwork
-            ?.takeIf { it.isNotEmpty() }
-            ?.let(::decodeSampledBitmap)
-            ?: loadFallback(uri)
-        decoded?.also { cache.put(uri, it) }
+    suspend fun load(uri: String): ImageBitmap? = withContext(Dispatchers.IO) {
+        loadFromUri(uri)?.also { cache.put(uri, it) }
     }
 
-    private fun loadFallback(uriString: String): ImageBitmap? {
+    suspend fun prefetch(uri: String) {
+        if (cache.get(uri) != null) return
+        withContext(Dispatchers.IO) {
+            if (cache.get(uri) == null) {
+                loadFromUri(uri)?.also { cache.put(uri, it) }
+            }
+        }
+    }
+
+    suspend fun loadEmbeddedFallback(uri: String, embeddedArtwork: ByteArray): ImageBitmap? = withContext(Dispatchers.IO) {
+        embeddedArtwork
+            .takeIf { it.isNotEmpty() }
+            ?.let(::decodeSampledBitmap)
+            ?.also { cache.put(uri, it) }
+    }
+
+    private fun loadFromUri(uriString: String): ImageBitmap? {
         val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
         val retriever = MediaMetadataRetriever()
         val embedded = try {
@@ -70,6 +87,6 @@ class PlaybackArtworkLoader(
 
     private companion object {
         const val DEFAULT_MAX_SIZE_PX = 768
-        const val DEFAULT_CACHE_ENTRIES = 8
+        const val DEFAULT_CACHE_ENTRIES = 12
     }
 }

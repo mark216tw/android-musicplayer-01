@@ -40,7 +40,6 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
@@ -83,7 +82,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
@@ -142,6 +140,7 @@ import com.miniplayer.app.playback.QueueItem
 import com.miniplayer.app.playback.SleepTimerMode
 import com.miniplayer.app.playlist.PlaylistSummary
 import androidx.media3.common.Player
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class AppScreen { HOME, SETTINGS, CATEGORY, NOW_PLAYING, QUEUE, PLAYLISTS, PLAYLIST }
@@ -1639,6 +1638,15 @@ private fun MiniNowPlaying(
 ) {
     val canControl = playback.phase == PlaybackPhase.IDLE || playback.phase == PlaybackPhase.READY ||
         playback.phase == PlaybackPhase.BUFFERING || playback.phase == PlaybackPhase.ENDED
+    var showBuffering by remember { mutableStateOf(false) }
+    LaunchedEffect(playback.phase) {
+        if (playback.phase == PlaybackPhase.BUFFERING) {
+            delay(350)
+            showBuffering = true
+        } else {
+            showBuffering = false
+        }
+    }
     Surface(
         onClick = onClick,
         enabled = playback.currentSongUri != null,
@@ -1674,11 +1682,11 @@ private fun MiniNowPlaying(
             Column(modifier = Modifier.weight(1f)) {
                 Text(playback.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    when (playback.phase) {
-                        PlaybackPhase.CONNECTING -> "連線中"
-                        PlaybackPhase.BUFFERING -> "緩衝中"
-                        PlaybackPhase.ENDED -> "播放完畢"
-                        PlaybackPhase.ERROR -> "播放錯誤"
+                    when {
+                        playback.phase == PlaybackPhase.CONNECTING -> "連線中"
+                        showBuffering -> "緩衝中"
+                        playback.phase == PlaybackPhase.ENDED -> "播放完畢"
+                        playback.phase == PlaybackPhase.ERROR -> "播放錯誤"
                         else -> playback.artist
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -1686,7 +1694,7 @@ private fun MiniNowPlaying(
                 )
             }
             FilledIconButton(onClick = onTogglePlayPause, enabled = canControl) {
-                if (playback.phase == PlaybackPhase.BUFFERING && playback.playWhenReady) {
+                if (showBuffering && playback.playWhenReady) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(24.dp),
                         strokeWidth = 2.dp,
@@ -1999,10 +2007,21 @@ private fun NowPlayingScreen(
     var seekFraction by remember { mutableFloatStateOf(0f) }
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showBufferingIndicator by remember { mutableStateOf(false) }
     val seekInteractionSource = remember { MutableInteractionSource() }
     val isConnected = playback.phase != PlaybackPhase.CONNECTING && playback.connectionError == null
     val canControl = isConnected && playback.currentSongUri != null
     val canSeek = canControl && playback.durationMs > 0 && playback.phase != PlaybackPhase.ERROR
+    val effectiveSpeed = if (playback.usesDefaultSpeed) playback.defaultSpeed else playback.speed
+    val isModifiedSpeed = !playback.usesDefaultSpeed || effectiveSpeed != 1f
+    LaunchedEffect(playback.phase) {
+        if (playback.phase == PlaybackPhase.BUFFERING) {
+            delay(350)
+            showBufferingIndicator = true
+        } else {
+            showBufferingIndicator = false
+        }
+    }
     val actualFraction = if (playback.durationMs > 0) {
         playback.positionMs.toFloat() / playback.durationMs
     } else {
@@ -2046,6 +2065,36 @@ private fun NowPlayingScreen(
                     }
                 },
                 actions = {
+                    Surface(
+                        onClick = { showSpeedDialog = true },
+                        color = if (isModifiedSpeed) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        contentColor = if (isModifiedSpeed) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .padding(end = 4.dp)
+                            .semantics {
+                                contentDescription = if (playback.usesDefaultSpeed) {
+                                    "播放速度 預設 ${formatSpeed(effectiveSpeed)}"
+                                } else {
+                                    "播放速度 ${formatSpeed(effectiveSpeed)}"
+                                }
+                            },
+                    ) {
+                        Text(
+                            text = formatSpeed(effectiveSpeed),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
                     IconButton(onClick = { showSleepTimerDialog = true }, enabled = canControl) {
                         Icon(
                             if (playback.sleepTimerMode != SleepTimerMode.OFF) {
@@ -2098,54 +2147,46 @@ private fun NowPlayingScreen(
                         tint = MaterialTheme.colorScheme.primary,
                     )
                 }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        playback.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        playback.artist,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Surface(
-                    onClick = { showSpeedDialog = true },
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                if (playback.phase == PlaybackPhase.CONNECTING || showBufferingIndicator) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 14.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        shape = RoundedCornerShape(999.dp),
+                        tonalElevation = 2.dp,
                     ) {
-                        Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(
-                            if (playback.usesDefaultSpeed) "預設 · ${formatSpeed(playback.defaultSpeed)}"
-                            else formatSpeed(playback.speed),
-                            fontWeight = FontWeight.ExtraBold,
-                        )
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = "選擇播放速度")
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Text(
+                                text = if (playback.phase == PlaybackPhase.CONNECTING) "正在連線播放服務" else "正在緩衝音樂",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
                     }
                 }
             }
-            if (playback.phase == PlaybackPhase.CONNECTING || playback.phase == PlaybackPhase.BUFFERING) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
                 Text(
-                    if (playback.phase == PlaybackPhase.CONNECTING) "正在連線播放服務" else "正在緩衝音樂",
-                    modifier = Modifier.padding(top = 6.dp),
+                    playback.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    playback.artist,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (playback.phase == PlaybackPhase.ENDED) {
