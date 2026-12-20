@@ -25,6 +25,8 @@ import com.miniplayer.app.playback.PlaybackErrorClassifier
 import com.miniplayer.app.playback.PlaybackFailure
 import com.miniplayer.app.playback.PlaybackPhase
 import com.miniplayer.app.playback.PlaybackQueueState
+import com.miniplayer.app.playback.PreviousAction
+import com.miniplayer.app.playback.resolvePreviousAction
 import com.miniplayer.app.playback.SLEEP_TIMER_COMMAND
 import com.miniplayer.app.playback.SLEEP_TIMER_DEADLINE_MS
 import com.miniplayer.app.playback.SLEEP_TIMER_DURATION_MS
@@ -540,10 +542,23 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun skipPrevious() {
         controller?.run {
             val isRecoveringFromError = playerError != null
-            seekToPreviousMediaItem()
-            if (isRecoveringFromError) {
-                prepare()
-                play()
+            val hasPrevious = previousMediaItemIndex != C.INDEX_UNSET && previousMediaItemIndex != currentMediaItemIndex
+            when (
+                resolvePreviousAction(
+                    positionMs = currentPosition.coerceAtLeast(0L),
+                    hasPrevious = hasPrevious,
+                    isRecoveringFromError = isRecoveringFromError,
+                )
+            ) {
+                PreviousAction.RESTART_CURRENT -> seekTo(0L)
+                PreviousAction.SKIP_PREVIOUS -> {
+                    seekToPreviousMediaItem()
+                    if (isRecoveringFromError) {
+                        prepare()
+                        play()
+                    }
+                }
+                PreviousAction.NONE -> Unit
             }
         }
     }

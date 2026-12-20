@@ -136,6 +136,7 @@ import com.miniplayer.app.playback.PlaybackErrorCategory
 import com.miniplayer.app.playback.PlaybackFailure
 import com.miniplayer.app.playback.PlaybackPhase
 import com.miniplayer.app.playback.PlaybackQueueState
+import com.miniplayer.app.playback.PREVIOUS_RESTART_THRESHOLD_MS
 import com.miniplayer.app.playback.QueueItem
 import com.miniplayer.app.playback.SleepTimerMode
 import com.miniplayer.app.playlist.PlaylistSummary
@@ -2247,7 +2248,10 @@ private fun NowPlayingScreen(
                 }
                 IconButton(
                     onClick = onSkipPrevious,
-                    enabled = canControl && playback.hasPrevious,
+                    enabled = canControl && (
+                        playback.hasPrevious ||
+                            (playback.phase != PlaybackPhase.ERROR && playback.positionMs >= PREVIOUS_RESTART_THRESHOLD_MS)
+                        ),
                     modifier = Modifier.size(60.dp),
                 ) {
                     Icon(Icons.Default.SkipPrevious, contentDescription = "上一首", modifier = Modifier.size(40.dp))

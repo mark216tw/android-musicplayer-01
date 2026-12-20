@@ -16,6 +16,26 @@ const val SLEEP_TIMER_DURATION_MS = "duration_ms"
 const val SLEEP_TIMER_DEADLINE_MS = "deadline_ms"
 const val SLEEP_TIMER_ENTRY_ID = "entry_id"
 
+const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
+
+enum class PreviousAction {
+    RESTART_CURRENT,
+    SKIP_PREVIOUS,
+    NONE,
+}
+
+fun resolvePreviousAction(
+    positionMs: Long,
+    hasPrevious: Boolean,
+    isRecoveringFromError: Boolean,
+    thresholdMs: Long = PREVIOUS_RESTART_THRESHOLD_MS,
+): PreviousAction = when {
+    isRecoveringFromError -> if (hasPrevious) PreviousAction.SKIP_PREVIOUS else PreviousAction.NONE
+    positionMs >= thresholdMs -> PreviousAction.RESTART_CURRENT
+    hasPrevious -> PreviousAction.SKIP_PREVIOUS
+    else -> PreviousAction.NONE
+}
+
 enum class PlaybackPhase {
     CONNECTING,
     IDLE,

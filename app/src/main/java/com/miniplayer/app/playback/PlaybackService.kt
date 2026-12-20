@@ -148,21 +148,25 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    @UnstableApi
     override fun onCreate() {
         super.onCreate()
         preferences = PlaybackPreferences(this)
         queueDao = PlaybackQueueDatabase.get(this).queueDao()
-        val player = ExoPlayer.Builder(this).build().apply {
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .setUsage(C.USAGE_MEDIA)
-                    .build(),
-                true,
-            )
-            setHandleAudioBecomingNoisy(true)
-            addListener(playerListener)
-        }
+        val player = ExoPlayer.Builder(this)
+            .setMaxSeekToPreviousPositionMs(PREVIOUS_RESTART_THRESHOLD_MS)
+            .build()
+            .apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                        .setUsage(C.USAGE_MEDIA)
+                        .build(),
+                    true,
+                )
+                setHandleAudioBecomingNoisy(true)
+                addListener(playerListener)
+            }
         val sessionActivity = PendingIntent.getActivity(
             this,
             0,

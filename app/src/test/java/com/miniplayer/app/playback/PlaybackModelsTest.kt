@@ -71,4 +71,32 @@ class PlaybackModelsTest {
 
         assertTrue(policy.shouldAutomaticallySkip(PlaybackErrorCategory.IO, 1, 2))
     }
+
+    @Test
+    fun `resolves previous action based on 3 second threshold`() {
+        assertEquals(
+            PreviousAction.SKIP_PREVIOUS,
+            resolvePreviousAction(positionMs = 2_999L, hasPrevious = true, isRecoveringFromError = false),
+        )
+        assertEquals(
+            PreviousAction.RESTART_CURRENT,
+            resolvePreviousAction(positionMs = 3_000L, hasPrevious = true, isRecoveringFromError = false),
+        )
+        assertEquals(
+            PreviousAction.RESTART_CURRENT,
+            resolvePreviousAction(positionMs = 3_000L, hasPrevious = false, isRecoveringFromError = false),
+        )
+        assertEquals(
+            PreviousAction.NONE,
+            resolvePreviousAction(positionMs = 2_999L, hasPrevious = false, isRecoveringFromError = false),
+        )
+        assertEquals(
+            PreviousAction.SKIP_PREVIOUS,
+            resolvePreviousAction(positionMs = 15_000L, hasPrevious = true, isRecoveringFromError = true),
+        )
+        assertEquals(
+            PreviousAction.NONE,
+            resolvePreviousAction(positionMs = 15_000L, hasPrevious = false, isRecoveringFromError = true),
+        )
+    }
 }
