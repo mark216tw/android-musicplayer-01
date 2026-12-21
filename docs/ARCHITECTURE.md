@@ -135,7 +135,7 @@ HOME
 - 首頁與分類入口
 - 曲目、資料夾、專輯、藝人列表
 - 搜尋與排序
-- 播放清單總覽、明細與加入歌曲流程
+- 播放清單總覽、明細、加入歌曲流程與單曲加入播放清單 Dialog
 - 長按拖曳播放清單排序
 - 迷你播放器與現正播放
 - 播放佇列與睡眠定時器 Dialog
@@ -441,11 +441,11 @@ Activity 使用 Activity Result API 要求權限，並以 SharedPreferences 記�
 
 | Build Type | Application ID | Version Name | R8／資源縮減 | 簽章 |
 |---|---|---|---|---|
-| `debug` | `com.miniplayer.app` | `1.4.0` | 關閉 | Debug |
-| `release` | `com.miniplayer.app` | `1.4.0` | 關閉 | 未設定正式簽章 |
-| `prerelease` | `com.miniplayer.app` | `1.4.0-prerelease` | 開啟 | Debug |
+| `debug` | `com.miniplayer.app` | `1.5.0` | 關閉 | Debug |
+| `release` | `com.miniplayer.app` | `1.5.0` | 關閉 | 未設定正式簽章 |
+| `prerelease` | `com.miniplayer.app` | `1.5.0-prerelease` | 開啟 | Debug |
 
-所有 Build Type 的 `versionCode` 目前為 `5`。Gradle configuration 時會以 UTC 時間產生 `BuildConfig.BUILD_NUMBER`，格式為 `yyyyMMdd.HHmmss.SSS`。
+所有 Build Type 的 `versionCode` 目前為 `6`。Gradle configuration 時會以 UTC 時間產生 `BuildConfig.BUILD_NUMBER`，格式為 `yyyyMMdd.HHmmss.SSS`。
 
 ## 12. 測試現況
 

@@ -59,11 +59,11 @@ mini-music-player/
 
 | Build Type | Application ID | Version Name | R8／資源縮減 | 簽章 |
 |---|---|---|---|---|
-| `debug` | `com.miniplayer.app` | `1.4.0` | 關閉 | Debug |
-| `release` | `com.miniplayer.app` | `1.4.0` | 關閉 | 未設定正式簽章 |
-| `prerelease` | `com.miniplayer.app` | `1.4.0-prerelease` | 開啟 | Debug |
+| `debug` | `com.miniplayer.app` | `1.5.0` | 關閉 | Debug |
+| `release` | `com.miniplayer.app` | `1.5.0` | 關閉 | 未設定正式簽章 |
+| `prerelease` | `com.miniplayer.app` | `1.5.0-prerelease` | 開啟 | Debug |
 
-所有 Build Type 的 Version Code 目前皆為 `5`。`prerelease` 僅供測試，不應上架應用程式商店。
+所有 Build Type 的 Version Code 目前皆為 `6`。`prerelease` 僅供測試，不應上架應用程式商店。
 
 ## 建置指令
 

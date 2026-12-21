@@ -2,6 +2,7 @@ package com.miniplayer.app.ui
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -19,10 +20,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -114,6 +118,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -228,8 +233,21 @@ fun MiniPlayerApp(
         }
     }
 
+    val showMiniNowPlaying = playback.currentSongUri != null &&
+        screen != AppScreen.NOW_PLAYING &&
+        screen != AppScreen.QUEUE &&
+        screen != AppScreen.SETTINGS
+
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Surface(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.background) {
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .then(
+                    if (showMiniNowPlaying) Modifier.consumeWindowInsets(WindowInsets.navigationBars)
+                    else Modifier
+                ),
+            color = MaterialTheme.colorScheme.background,
+        ) {
             when (screen) {
             AppScreen.HOME -> HomeScreen(
                 onOpenSettings = { screen = AppScreen.SETTINGS },
@@ -273,6 +291,8 @@ fun MiniPlayerApp(
                 onPlaySongs = onPlaySongs,
                 onTogglePlayPause = onTogglePlayPause,
                 onCreatePlaylist = onCreatePlaylistWithSongs,
+                playlists = playlists,
+                onAddSongsToPlaylist = onAddSongsToPlaylist,
                 onPlayNext = onPlayNext,
                 onAddToQueue = onAddToQueue,
                 canPlayNext = !queue.shuffleEnabled && !queue.repeatOneEnabled,
@@ -322,12 +342,14 @@ fun MiniPlayerApp(
                     playlist = playlist,
                     detail = detail,
                     library = library,
+                    playlists = playlists,
                     hasAudioPermission = hasAudioPermission,
                     currentSongUri = playback.currentSongUri,
                     isPlaying = playback.isPlaying,
                     onPlaySongs = onPlaySongs,
                     onTogglePlayPause = onTogglePlayPause,
                     onAddSongs = { songs, onResult -> onAddSongsToPlaylist(playlist.id, songs, onResult) },
+                    onAddSongsToPlaylist = onAddSongsToPlaylist,
                     onRemoveSong = { song -> onRemoveSongFromPlaylist(playlist.id, song) },
                     onPlayNext = onPlayNext,
                     onAddToQueue = onAddToQueue,
@@ -352,12 +374,7 @@ fun MiniPlayerApp(
             )
             }
         }
-        if (
-            playback.currentSongUri != null &&
-            screen != AppScreen.NOW_PLAYING &&
-            screen != AppScreen.QUEUE &&
-            screen != AppScreen.SETTINGS
-        ) {
+        if (showMiniNowPlaying) {
             MiniNowPlaying(
                 playback = playback,
                 onClick = {
@@ -556,6 +573,8 @@ private fun CategoryScreen(
     onPlaySongs: (List<Song>, Int) -> Unit,
     onTogglePlayPause: () -> Unit,
     onCreatePlaylist: (String, List<Song>, (Boolean) -> Unit) -> Unit,
+    playlists: List<PlaylistSummary>,
+    onAddSongsToPlaylist: (Long, List<Song>, (Int) -> Unit) -> Unit,
     onPlayNext: (Song) -> Unit,
     onAddToQueue: (Song) -> Unit,
     canPlayNext: Boolean,
@@ -571,6 +590,8 @@ private fun CategoryScreen(
     var playlistName by remember(category, selectedGroup) { mutableStateOf("") }
     var playlistNameError by remember(category, selectedGroup) { mutableStateOf(false) }
     var isCreatingPlaylist by remember(category, selectedGroup) { mutableStateOf(false) }
+    var songToAddToPlaylist by remember(category, selectedGroup) { mutableStateOf<Song?>(null) }
+    val context = LocalContext.current
     val categorySongs = selectedGroup?.let { group ->
         songs.filter { category.groupName(it) == group }
     } ?: songs
@@ -625,6 +646,26 @@ private fun CategoryScreen(
                     onClick = { showPlaylistDialog = false },
                     enabled = !isCreatingPlaylist,
                 ) { Text("取消") }
+            },
+        )
+    }
+
+    songToAddToPlaylist?.let { song ->
+        AddToPlaylistDialog(
+            songTitle = song.title,
+            playlists = playlists,
+            emptyMessage = "尚未建立播放清單，請先建立播放清單。",
+            onDismiss = { songToAddToPlaylist = null },
+            onSelectPlaylist = { targetPlaylist ->
+                songToAddToPlaylist = null
+                onAddSongsToPlaylist(targetPlaylist.id, listOf(song)) { added ->
+                    val message = when {
+                        added > 0 -> "已加入「${targetPlaylist.name}」"
+                        added == 0 -> "歌曲已在「${targetPlaylist.name}」中"
+                        else -> "無法加入播放清單，請稍後重試"
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
             },
         )
     }
@@ -686,7 +727,6 @@ private fun CategoryScreen(
         } else if (showingSongs) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(bottom = 12.dp),
             ) {
                 item {
                     Row(
@@ -743,6 +783,7 @@ private fun CategoryScreen(
                                 canPlayNext = canPlayNext,
                                 onPlayNext = { onPlayNext(song) },
                                 onAddToQueue = { onAddToQueue(song) },
+                                onAddToPlaylist = { songToAddToPlaylist = song },
                             )
                         },
                     )
@@ -990,7 +1031,7 @@ private fun SongRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    if (isCurrent && isPlaying) Icons.Default.Pause else Icons.Default.MusicNote,
+                    if (isCurrent && isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                     contentDescription = null,
                     tint = if (isCurrent) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
                 )
@@ -1258,12 +1299,14 @@ private fun PlaylistScreen(
     playlist: PlaylistSummary,
     detail: PlaylistDetailState,
     library: MusicLibraryState,
+    playlists: List<PlaylistSummary>,
     hasAudioPermission: Boolean,
     currentSongUri: String?,
     isPlaying: Boolean,
     onPlaySongs: (List<Song>, Int) -> Unit,
     onTogglePlayPause: () -> Unit,
     onAddSongs: (List<Song>, (Int) -> Unit) -> Unit,
+    onAddSongsToPlaylist: (Long, List<Song>, (Int) -> Unit) -> Unit,
     onRemoveSong: (Song) -> Unit,
     onPlayNext: (Song) -> Unit,
     onAddToQueue: (Song) -> Unit,
@@ -1278,6 +1321,9 @@ private fun PlaylistScreen(
     var selectedUris by remember(playlist.id) { mutableStateOf<Set<String>>(emptySet()) }
     var isAdding by remember(playlist.id) { mutableStateOf(false) }
     var addError by remember(playlist.id) { mutableStateOf<String?>(null) }
+    var songToAddToPlaylist by remember(playlist.id) { mutableStateOf<Song?>(null) }
+    val context = LocalContext.current
+    val otherPlaylists = playlists.filter { it.id != playlist.id }
     val songs = detail.songs
     val allSongs = library.songs
     val existingUris = songs.mapTo(HashSet()) { it.uri.toString() }
@@ -1296,6 +1342,26 @@ private fun PlaylistScreen(
         query = ""
         selectedUris = emptySet()
         addError = null
+    }
+
+    songToAddToPlaylist?.let { song ->
+        AddToPlaylistDialog(
+            songTitle = song.title,
+            playlists = otherPlaylists,
+            emptyMessage = "沒有其他播放清單，請先建立播放清單。",
+            onDismiss = { songToAddToPlaylist = null },
+            onSelectPlaylist = { targetPlaylist ->
+                songToAddToPlaylist = null
+                onAddSongsToPlaylist(targetPlaylist.id, listOf(song)) { added ->
+                    val message = when {
+                        added > 0 -> "已加入「${targetPlaylist.name}」"
+                        added == 0 -> "歌曲已在「${targetPlaylist.name}」中"
+                        else -> "無法加入播放清單，請稍後重試"
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
     }
 
     BackHandler(enabled = addingSongs) {
@@ -1486,6 +1552,7 @@ private fun PlaylistScreen(
                                 onPlayNext = { onPlayNext(song) },
                                 onAddToQueue = { onAddToQueue(song) },
                                 onRemove = { onRemoveSong(song) },
+                                onAddToPlaylist = { songToAddToPlaylist = song },
                             )
                         },
                     )
@@ -1502,6 +1569,7 @@ private fun QueueSongMenu(
     canPlayNext: Boolean,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
+    onAddToPlaylist: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -1519,6 +1587,14 @@ private fun QueueSongMenu(
                     expanded = false
                     onAddToQueue()
                 },
+            )
+            DropdownMenuItem(
+                text = { Text("加入播放清單") },
+                onClick = {
+                    expanded = false
+                    onAddToPlaylist()
+                },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null) },
             )
         }
     }
@@ -1550,6 +1626,7 @@ private fun PlaylistSongMenu(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onRemove: () -> Unit,
+    onAddToPlaylist: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -1578,8 +1655,85 @@ private fun PlaylistSongMenu(
                     Icon(Icons.Default.RemoveCircleOutline, contentDescription = null)
                 },
             )
+            DropdownMenuItem(
+                text = { Text("加入播放清單") },
+                onClick = {
+                    expanded = false
+                    onAddToPlaylist()
+                },
+                leadingIcon = {
+                    Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null)
+                },
+            )
         }
     }
+}
+
+@Composable
+private fun AddToPlaylistDialog(
+    songTitle: String,
+    playlists: List<PlaylistSummary>,
+    emptyMessage: String,
+    onDismiss: () -> Unit,
+    onSelectPlaylist: (PlaylistSummary) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("加入播放清單", fontWeight = FontWeight.Bold) },
+        text = {
+            if (playlists.isEmpty()) {
+                Text(emptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "選擇要加入「$songTitle」的播放清單",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                        items(playlists, key = { it.id }) { playlist ->
+                            Surface(
+                                onClick = { onSelectPlaylist(playlist) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.Transparent,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.PlaylistPlay,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            playlist.name,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "${playlist.songCount} 首歌曲",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 @Composable
