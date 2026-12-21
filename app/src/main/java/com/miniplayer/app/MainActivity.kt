@@ -86,7 +86,6 @@ class MainActivity : ComponentActivity() {
                             data = Uri.parse("package:$packageName")
                         })
                     },
-                     onCloseApp = ::finishAndRemoveTask,
                     onSetSleepTimer = musicViewModel::setSleepTimer,
                     onCancelSleepTimer = musicViewModel::cancelSleepTimer,
                     onRescan = musicViewModel::scanMusic,

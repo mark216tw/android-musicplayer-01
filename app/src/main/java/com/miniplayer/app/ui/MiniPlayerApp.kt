@@ -38,7 +38,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -88,7 +87,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -182,7 +180,6 @@ fun MiniPlayerApp(
     onHueChange: (Float) -> Unit,
     onRequestAudioPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
-    onCloseApp: () -> Unit,
     onSetSleepTimer: (SleepTimerMode, Long) -> Unit,
     onCancelSleepTimer: () -> Unit,
     onRescan: () -> Unit,
@@ -277,7 +274,6 @@ fun MiniPlayerApp(
                 onHueChange = onHueChange,
                 defaultSpeed = playback.defaultSpeed,
                 onDefaultSpeedChange = onDefaultSpeedChange,
-                onCloseApp = onCloseApp,
             )
             AppScreen.CATEGORY -> CategoryScreen(
                 category = requireNotNull(selectedCategory),
@@ -2669,7 +2665,6 @@ private fun SongSort.label(): String = when (this) {
 private fun SettingsScreen(
     settings: ThemeSettings,
     defaultSpeed: Float,
-    onCloseApp: () -> Unit,
     onBack: () -> Unit,
     onModeChange: (ThemeMode) -> Unit,
     onPresetChange: (PresetColor) -> Unit,
@@ -2744,24 +2739,14 @@ private fun SettingsScreen(
                 )
             }
             item { HorizontalDivider() }
-            item { SectionTitle("應用程式", "管理應用程式") }
             item {
-                OutlinedButton(
-                    onClick = onCloseApp,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("關閉 App")
-                }
+                SectionTitle(
+                    "關於",
+                    "mini音樂播放器是一款 Android 離線音樂播放器，可瀏覽並播放裝置上的音樂，支援播放清單、背景播放與睡眠定時器。",
+                )
             }
-            item { HorizontalDivider() }
             item {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         "版本 ${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.bodySmall,
